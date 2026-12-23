@@ -1,0 +1,46 @@
+name: Build TopDock (Windows x64)
+
+on:
+  push:
+    branches: ["main", "feat/top-dock"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-x64:
+    name: Build rustyfiles (x64 portable)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
+        with:
+          toolchain: stable
+      - name: Build cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          shared-key: release-x64
+      - name: Test dock crates
+        shell: pwsh
+        run: |
+          cargo test --locked -p rf-shellguard -p rf-settings --lib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked -p rf-win --lib dock::
+      - name: Release build (x64)
+        run: cargo build --release --locked -p rf-app -p rf-dialog -p rf-shellguard -p rf-elevate -p rf-launcher
+      - name: Collect portable package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory dist/current -Force | Out-Null
+          Copy-Item target/release/rustyfiles.exe, target/release/directlook.exe, target/release/rustyfiles-shellguard.exe, target/release/rustyfiles-elevated.exe, target/release/rustyfiles-launcher.exe, target/release/rustyfiles_dialog.dll, LICENSE dist/current/
+          Set-Content -Path dist/.portable -Value "RustyFiles TopDock portable mode (isolated data dir)." -Encoding UTF8
+          Set-Content -Path dist/Iniciar_RustyFiles_TopDock.bat -Value "@echo off`r`nstart `"`" `"%~dp0current\rustyfiles.exe`" --dock" -Encoding ASCII
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rustyfiles-topdock-x64
+          path: dist
+          if-no-files-found: error
+          retention-days: 14

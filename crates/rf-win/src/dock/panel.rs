@@ -58,11 +58,23 @@ pub fn place(glass: Rect, size: (f32, f32), scale: f32, side: Side, work: Rect) 
 }
 
 /// Places a panel inward from the active dock edge, keeping the panel upright.
-/// In a right-side dock the first and last islands align the panel to their top
-/// and bottom respectively, just as they align left and right on the bottom dock.
+/// In a top dock the panel opens below the glass; in a right-side dock the first and last islands align the panel to their top
+/// and bottom respectively, just as they align left and right on the horizontal docks.
 pub fn place_on_edge(glass: Rect, size: (f32, f32), scale: f32, side: Side, work: Rect, edge: DockEdge) -> Rect {
     match edge {
         DockEdge::Bottom => place(glass, size, scale, side, work),
+        DockEdge::Top => {
+            let w = px(size.0, scale).clamp(1, work.width().max(1));
+            let top = (glass.bottom + px(GAP, scale)).max(work.top).min(work.bottom.saturating_sub(1));
+            let room = (work.bottom - top).max(1);
+            let h = px(size.1, scale).clamp(1, room);
+            let wanted = match side {
+                Side::Left => glass.left,
+                Side::Right => glass.right - w,
+            };
+            let left = wanted.clamp(work.left, (work.right - w).max(work.left));
+            Rect::from_xywh(left, top, w, h)
+        }
         DockEdge::Right => {
             let right = (glass.left - px(GAP, scale)).min(work.right).max(work.left + 1);
             let w = px(size.0, scale).clamp(1, right - work.left);
@@ -101,6 +113,16 @@ pub fn clear_of_islands(panel: Rect, others: &[Rect], scale: f32, work: Rect, ed
                 .fold(panel.bottom, i32::min)
                 .max(work.top + 1);
             let top = (bottom - panel.height()).max(work.top);
+            Rect::from_xywh(panel.left, top, panel.width(), (bottom - top).max(1))
+        }
+        DockEdge::Top => {
+            let top = others
+                .iter()
+                .filter(|o| o.width() > 0 && o.height() > 0 && o.left < panel.right && o.right > panel.left)
+                .map(|o| o.bottom + gap)
+                .fold(panel.top, i32::max)
+                .min(work.bottom - 1);
+            let bottom = (top + panel.height()).min(work.bottom);
             Rect::from_xywh(panel.left, top, panel.width(), (bottom - top).max(1))
         }
         DockEdge::Right => {
@@ -572,6 +594,22 @@ mod tests {
     /// A 1920x1080 monitor at 100 % with the 48 px Windows taskbar: the left island's glass is 330x48 at (12, 974).
     fn left_glass() -> Rect {
         Rect::from_xywh(12, 1032 - 10 - 48, 330, 48)
+    }
+
+    #[test]
+    fn a_top_dock_panel_opens_below_the_island_and_clears_neighbour_islands() {
+        let work = Rect::from_xywh(-1920, 0, 1920, 1080);
+        let left = Rect::from_xywh(-1908, 4, 330, 48);
+        let middle = Rect::from_xywh(-1660, 4, 600, 72);
+        let p = place_on_edge(left, (500.0, 600.0), 1.0, Side::Left, work, DockEdge::Top);
+        assert_eq!(p.top, left.bottom + px(GAP, 1.0));
+        assert_eq!(p.left, left.left);
+        assert_eq!(p.height(), 600);
+        let cleared = clear_of_islands(p, &[middle], 1.0, work, DockEdge::Top);
+        assert_eq!(cleared.top, middle.bottom + px(GAP, 1.0));
+        assert!(work.covers(&cleared));
+        let tall = place_on_edge(middle, (400.0, 2000.0), 1.0, Side::Right, work, DockEdge::Top);
+        assert_eq!(tall.bottom, work.bottom);
     }
 
     #[test]

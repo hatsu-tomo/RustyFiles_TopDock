@@ -85,7 +85,7 @@ pub fn window_titles() -> bool {
 
 /// What `TITLES` is for these settings: the switch, the One bar style, a dock at the bottom.
 pub fn titles_wanted(s: &Settings) -> bool {
-    s.dock_window_titles && s.dock_backdrop_always && s.dock_maximized_backdrop.is_on() && s.dock_position == crate::settings::DockPosition::Bottom
+    s.dock_window_titles && s.dock_backdrop_always && s.dock_maximized_backdrop.is_on() && s.dock_position != crate::settings::DockPosition::Right
 }
 
 /// Called with the settings before the islands lay themselves out (the dock's start and each reading of the file).
@@ -602,7 +602,10 @@ fn sync_poller(cx: &mut App) {
 
 /// One look at the cursor and at what is open. Gives the time to the next look (ms); `None`: nothing more to look at.
 fn poll(cx: &mut App) -> Option<u64> {
-    let pointer = zoomwatch::pointer().map(|(x,y,down)| if host::vertical(cx) { (y,x,down) } else { (x,y,down) });
+    let pointer = zoomwatch::pointer().map(|(x, y, down)| {
+        let (px, py) = rf_win::dock::layout::edge_point(x, y, host::dock_edge(cx));
+        (px, py, down)
+    });
     let open = open_anything(cx);
     let active = host::active(cx);
     let h = me(cx)?;
@@ -754,6 +757,7 @@ mod tests {
         assert!(!titles_wanted(&one_bar), "separate islands: the icons as always");
         one_bar.set_dock_backdrop_always(true);
         assert!(titles_wanted(&one_bar));
+        assert!(titles_wanted(&Settings { dock_position: DockPosition::Top, ..one_bar.clone() }), "a dock on the top is horizontal and holds titles");
         assert!(!titles_wanted(&Settings { dock_position: DockPosition::Right, ..one_bar.clone() }), "a dock on the right has no room for titles");
         assert!(!titles_wanted(&Settings { dock_window_titles: false, ..one_bar }));
     }

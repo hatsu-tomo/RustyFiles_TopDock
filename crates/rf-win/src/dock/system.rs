@@ -497,7 +497,7 @@ impl DockSystem {
         let shared = self.shared.lock().unwrap_or_else(|p| p.into_inner());
         let band = edge_band().or(shared.band).or(own_band());
         // The active band may still belong to the previous edge during a change.
-        let edge = band.map_or(shared.edge, |b| if b.width() < b.height() { DockEdge::Right } else { DockEdge::Bottom });
+        let edge = band.map_or(shared.edge, |b| infer_band_edge(b, m.rect, shared.edge));
         Some((m, placement_area_on_edge(m.work, band, m.rect, edge)))
     }
 
@@ -845,13 +845,30 @@ fn secondary_taskbars() -> Vec<Rect> {
 /// given back: the side at the dock's edge is put back to the monitor's edge when it was cut by exactly the thickness of a taskbar that
 /// stands across that monitor (its rectangle, shown or slid away, overlaps it along the edge). Any other cut (another program's
 /// toolbar) is kept. Pure.
+fn infer_band_edge(band: Rect, monitor: Rect, fallback: DockEdge) -> DockEdge {
+    if band.width() < band.height() {
+        DockEdge::Right
+    } else {
+        let to_top = (band.top - monitor.top).abs();
+        let to_bottom = (monitor.bottom - band.bottom).abs();
+        if to_top < to_bottom {
+            DockEdge::Top
+        } else if to_bottom < to_top {
+            DockEdge::Bottom
+        } else {
+            fallback
+        }
+    }
+}
+
 fn untrim_autohidden(asked: Rect, got: Rect, bars: &[Rect], edge: DockEdge) -> Rect {
     let across = |b: &Rect| match edge {
-        DockEdge::Bottom => b.left < asked.right && b.right > asked.left && b.right - b.left >= (asked.right - asked.left) / 2,
+        DockEdge::Bottom | DockEdge::Top => b.left < asked.right && b.right > asked.left && b.right - b.left >= (asked.right - asked.left) / 2,
         DockEdge::Right => b.top < asked.bottom && b.bottom > asked.top && b.bottom - b.top >= (asked.bottom - asked.top) / 2,
     };
     let (cut, thick): (i32, fn(&Rect) -> i32) = match edge {
         DockEdge::Bottom => (asked.bottom - got.bottom, |b| b.bottom - b.top),
+        DockEdge::Top => (got.top - asked.top, |b| b.bottom - b.top),
         DockEdge::Right => (asked.right - got.right, |b| b.right - b.left),
     };
     if cut <= 0 || !bars.iter().any(|b| across(b) && (thick(b) - cut).abs() <= 1) {
@@ -859,6 +876,7 @@ fn untrim_autohidden(asked: Rect, got: Rect, bars: &[Rect], edge: DockEdge) -> R
     }
     match edge {
         DockEdge::Bottom => Rect::new(got.left, got.top, got.right, asked.bottom),
+        DockEdge::Top => Rect::new(got.left, asked.top, got.right, got.bottom),
         DockEdge::Right => Rect::new(got.left, got.top, asked.right, got.bottom),
     }
 }
@@ -903,6 +921,7 @@ impl AppBarCalls for RealBar {
         let mut d = bar_data(self.hwnd);
         d.uEdge = match self.edge {
             DockEdge::Bottom => windows::Win32::UI::Shell::ABE_BOTTOM,
+            DockEdge::Top => windows::Win32::UI::Shell::ABE_TOP,
             DockEdge::Right => windows::Win32::UI::Shell::ABE_RIGHT,
         };
         d.rc = windows::Win32::Foundation::RECT { left: edge.left, top: edge.top, right: edge.right, bottom: edge.bottom };
@@ -922,6 +941,7 @@ impl AppBarCalls for RealBar {
         let mut d = bar_data(self.hwnd);
         d.uEdge = match self.edge {
             DockEdge::Bottom => windows::Win32::UI::Shell::ABE_BOTTOM,
+            DockEdge::Top => windows::Win32::UI::Shell::ABE_TOP,
             DockEdge::Right => windows::Win32::UI::Shell::ABE_RIGHT,
         };
         d.rc = windows::Win32::Foundation::RECT { left: rc.left, top: rc.top, right: rc.right, bottom: rc.bottom };
@@ -1586,6 +1606,13 @@ mod tests {
         assert_eq!(untrim_autohidden(mon, offered, &[Rect::new(0, 1392, 2560, 1440)], DockEdge::Bottom), offered);
         // nothing cut: as offered
         assert_eq!(untrim_autohidden(mon, mon, &[Rect::new(-2560, 1392, 0, 1440)], DockEdge::Bottom), mon);
+        // top edge: a cut at the top matching that monitor's taskbar height is given back
+        let top_offered = Rect::new(-2560, 48, 0, 1440);
+        assert_eq!(untrim_autohidden(mon, top_offered, &[Rect::new(-2560, 0, 0, 48)], DockEdge::Top), mon);
+        assert_eq!(infer_band_edge(Rect::new(0, 0, 1920, 80), Rect::new(0, 0, 1920, 1080), DockEdge::Bottom), DockEdge::Top);
+        assert_eq!(infer_band_edge(Rect::new(0, 1000, 1920, 1080), Rect::new(0, 0, 1920, 1080), DockEdge::Top), DockEdge::Bottom);
+        assert_eq!(infer_band_edge(Rect::new(1840, 0, 1920, 1080), Rect::new(0, 0, 1920, 1080), DockEdge::Bottom), DockEdge::Right);
+        assert_eq!(infer_band_edge(Rect::new(0, 0, 1920, 0), Rect::new(0, 0, 1920, 1080), DockEdge::Bottom), DockEdge::Top);
     }
 
     #[test]

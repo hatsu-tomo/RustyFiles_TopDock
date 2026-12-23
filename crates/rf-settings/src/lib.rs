@@ -441,6 +441,7 @@ pub const DOCK_WINDOW_TITLE_SIZE: u8 = 12;
 pub enum DockPosition {
     #[default]
     Bottom,
+    Top,
     Right,
 }
 
@@ -448,6 +449,7 @@ impl DockPosition {
     pub fn edge(self) -> rf_win::dock::layout::DockEdge {
         match self {
             Self::Bottom => rf_win::dock::layout::DockEdge::Bottom,
+            Self::Top => rf_win::dock::layout::DockEdge::Top,
             Self::Right => rf_win::dock::layout::DockEdge::Right,
         }
     }

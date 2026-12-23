@@ -31,6 +31,7 @@ use crate::tbmodel::{MonitorGeom, WorkChange};
 pub enum DockEdge {
     #[default]
     Bottom,
+    Top,
     Right,
 }
 
@@ -40,6 +41,7 @@ pub fn monitor_less_band_on(monitor: [i32; 4], thickness: i32, edge: DockEdge) -
     let thickness = thickness.max(1);
     match edge {
         DockEdge::Bottom => [left, top, right, (bottom - thickness).max(top + 1)],
+        DockEdge::Top => [left, (top + thickness).min(bottom - 1), right, bottom],
         DockEdge::Right => [left, top, (right - thickness).max(left + 1), bottom],
     }
 }
@@ -219,6 +221,7 @@ impl EdgePlan {
         let target = band.map_or(m.rect, |thickness| monitor_less_band_on(m.rect, thickness, edge));
         Some(match edge {
             DockEdge::Bottom => [l, target[3], r, b],
+            DockEdge::Top => [l, t, r, target[1]],
             DockEdge::Right => [target[2], t, r, b],
         })
     }
@@ -379,6 +382,35 @@ mod tests {
         assert_eq!(monitor_less_band(A, 0), [0, 0, 2560, 1439], "a band is at least one pixel");
         assert_eq!(monitor_less_band([0, 0, 100, 50], 500), [0, 0, 100, 1], "never an empty or inverted work area");
         assert_eq!(monitor_less_band([-1440, -200, 0, 2359], 78), [-1440, -200, 0, 2281], "a negative origin works the same");
+    }
+
+    #[test]
+    fn top_dock_band_is_independent_of_the_native_taskbar_edge() {
+        let rect = [-1920, 100, 0, 1180];
+        let expected = [-1920, 172, 0, 1180];
+        assert_eq!(monitor_less_band_on(rect, 72, DockEdge::Top), expected);
+        assert_eq!(monitor_less_band_on(rect, 5000, DockEdge::Top), [-1920, 1179, 0, 1180]);
+        for bar in [
+            [-1920, 1132, 0, 1180],
+            [-1920, 100, -1872, 1180],
+            [-48, 100, 0, 1180],
+            [-1920, 100, 0, 148],
+        ] {
+            let strip = without_strip(rect, bar);
+            let registered = monitor_less_band_on(strip, 72, DockEdge::Top);
+            let p = plan_edge_bands_on(
+                &[mon("A", rect, registered, true)],
+                &[bar],
+                Some(72),
+                &[],
+                &[],
+                DockEdge::Top,
+            );
+            assert_eq!(p.monitors[0].verdict, Verdict::Set);
+            assert!(p.monitors[0].band_held);
+            assert_eq!(p.monitors[0].target, expected);
+            assert_eq!(p.dock_edge_on(Some(72), DockEdge::Top), Some([-1920, 100, 0, 172]));
+        }
     }
 
     #[test]

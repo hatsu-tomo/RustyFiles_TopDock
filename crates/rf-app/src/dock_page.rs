@@ -118,6 +118,8 @@ pub(crate) enum Control {
     Size(fn(&Settings) -> DockSizePref, #[cfg_attr(not(test), allow(dead_code))] fn(&mut Settings, DockSizePref)),
     /// Optional opacity override (`None` keeps shipped defaults: 100% opaque in solid mode, default HyperGlass tint in glass mode).
     Opacity(fn(&Settings) -> Option<u8>, #[cfg_attr(not(test), allow(dead_code))] fn(&mut Settings, Option<u8>)),
+    /// The edge on which the dock stands (a dropdown: bottom, top, right).
+    Position(fn(&Settings) -> crate::settings::DockPosition, fn(&mut Settings, crate::settings::DockPosition)),
     Magnify(fn(&Settings) -> DockMagnify, fn(&mut Settings, DockMagnify)),
     /// Backdrop behind the Dock when a window is maximised and space is reserved (a dropdown); the setter ties the entry to its field in the tests while the live control uses [`Settings::set_dock_maximized_backdrop`].
     MaximizedBackdrop(fn(&Settings) -> DockMaximizedBackdrop, #[cfg_attr(not(test), allow(dead_code))] fn(&mut Settings, DockMaximizedBackdrop)),
@@ -291,9 +293,9 @@ pub(crate) fn entries() -> Vec<Entry> {
             General,
             dock,
             L::PanelRight,
-            t!("Dock sağ kenarda"),
-            Some(t!("Dock'u ekranın sağ kenarına taşı. Kapalıyken alt kenarda kalır.")),
-            Control::Switch(|s| s.dock_position == crate::settings::DockPosition::Right, |s, v| s.dock_position = if v { crate::settings::DockPosition::Right } else { crate::settings::DockPosition::Bottom }),
+            t!("Dock konumu"),
+            Some(t!("Dock'u ekranın alt, üst ya da sağ kenarına taşı.")),
+            Control::Position(|s| s.dock_position, |s, v| s.dock_position = v),
         ),
         e(
             "dock-size",
@@ -1457,6 +1459,15 @@ fn radius_choices() -> Vec<(u8, String)> {
     vec![(0, t!("Köşeli").into()), (8, t!("Az yuvarlak").into()), (16, t!("Yuvarlak").into()), (24, t!("Varsayılan").into()), (32, t!("Çok yuvarlak").into())]
 }
 
+fn position_choices() -> Vec<(crate::settings::DockPosition, String)> {
+    use crate::settings::DockPosition;
+    vec![
+        (DockPosition::Bottom, t!("Alt kenar").into()),
+        (DockPosition::Top, t!("Üst kenar").into()),
+        (DockPosition::Right, t!("Sağ kenar").into()),
+    ]
+}
+
 fn magnify_choices() -> Vec<(DockMagnify, String)> {
     vec![(DockMagnify::Off, t!("Kapalı").into()), (DockMagnify::Highlight, t!("Highlight").into()), (DockMagnify::Subtle, t!("Hafif").into()), (DockMagnify::Full, t!("Tam").into())]
 }
@@ -1478,6 +1489,7 @@ fn live_control(p: &Palette, s: &Settings, e: &Entry) -> AnyElement {
         }
         // (the slider is built by the caller and handed to `page`; with none the row shows the value)
         Control::Size(..) | Control::Opacity(..) => inert_control(p, s, e),
+        Control::Position(get, set) => dropdown(e.id, p, get(s), position_choices(), set),
         Control::Magnify(get, set) => dropdown(e.id, p, get(s), magnify_choices(), set),
         Control::MaximizedBackdrop(get, _) => {
             let always = s.dock_backdrop_always;
@@ -1667,6 +1679,7 @@ fn inert_control(p: &Palette, s: &Settings, e: &Entry) -> AnyElement {
         }
         Control::Size(get, _) => label(get(s).percent_text(crate::i18n::is_tr())),
         Control::Opacity(get, _) => label(format!("{}%", displayed_opacity_of(s, get(s)))),
+        Control::Position(get, _) => label(position_choices().into_iter().find(|(v, _)| *v == get(s)).map(|(_, l)| l).unwrap_or_default()),
         Control::Magnify(get, _) => label(magnify_choices().into_iter().find(|(v, _)| *v == get(s)).map(|(_, l)| l).unwrap_or_default()),
         Control::MaximizedBackdrop(get, _) => label(maximized_backdrop_choices().into_iter().find(|(v, _)| *v == get(s)).map(|(_, l)| l).unwrap_or_default()),
         Control::Pick(get, _, choices) => label(choices().into_iter().find(|(v, _)| *v == get(s)).map(|(_, l)| l).unwrap_or_else(|| get(s).to_string())),
@@ -1712,7 +1725,7 @@ mod tests {
     use std::collections::HashSet;
 
     // (not `super::*`: the glob of gpui_kit up there brings a `test` of its own that would shadow `#[test]`)
-    use super::{Control, Entry, Needs, RowState, Section, apps_where_choices, city_line, entries, grouped, intro, magnify_choices, maximized_backdrop_choices, page, row_state, search_choices, while_turkish};
+    use super::{Control, Entry, Needs, RowState, Section, apps_where_choices, city_line, entries, grouped, intro, magnify_choices, maximized_backdrop_choices, page, position_choices, row_state, search_choices, while_turkish};
     use crate::dock::parts::{self, Part};
     use crate::dock::size_pref::DockSizePref;
     use crate::settings::Settings;
@@ -1893,6 +1906,7 @@ mod tests {
             Control::Switch(get, set) => set(s, !get(s)),
             Control::Size(get, set) => set(s, DockSizePref::at_position((get(s).position() + 1) % (rf_win::dock::size_live::POSITIONS + 1))),
             Control::Opacity(get, set) => set(s, Some(match get(s) { Some(v) => (v + 10) % 101, None => 70 })),
+            Control::Position(get, set) => set(s, position_choices().into_iter().map(|(v, _)| v).find(|v| *v != get(s)).unwrap()),
             Control::Magnify(get, set) => set(s, magnify_choices().into_iter().map(|(v, _)| v).find(|v| *v != get(s)).unwrap()),
             Control::MaximizedBackdrop(get, set) => set(s, maximized_backdrop_choices().into_iter().map(|(v, _)| v).find(|v| *v != get(s)).unwrap()),
             Control::Pick(get, set, choices) => set(s, choices().into_iter().map(|(v, _)| v).find(|v| *v != get(s)).unwrap()),
@@ -1964,6 +1978,9 @@ mod tests {
             }
             for text in [intro(), Needs::DockOn.reason()] {
                 assert!(has(text), "{text}");
+            }
+            for (_, l) in position_choices() {
+                assert!(has(&l), "{l}");
             }
             for (_, l) in magnify_choices() {
                 assert!(has(&l), "{l}");

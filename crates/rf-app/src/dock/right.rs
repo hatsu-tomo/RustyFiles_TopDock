@@ -333,7 +333,7 @@ impl RightIsland {
     /// Where the pointer at `cursor` would put a dragged button: `None` when it is away from the island (more than the island's
     /// height above or below it, or more than a button beside it).
     fn status_target(&self, cursor: (i32, i32), cx: &App) -> Option<usize> {
-        let cursor = if super::host::vertical(cx) { (cursor.1, cursor.0) } else { cursor };
+        let cursor = rf_win::dock::layout::edge_point(cursor.0, cursor.1, super::host::dock_edge(cx));
         let (first, step, button, glass) = self.status_geo(cx)?;
         let near = cursor.1 >= glass.top - glass.height() && cursor.1 < glass.bottom + glass.height() && cursor.0 >= glass.left - step && cursor.0 < glass.right + step;
         near.then(|| status_order::drop_index(self.status_buttons(cx).len(), first, step, button, cursor.0))
@@ -341,7 +341,7 @@ impl RightIsland {
 
     /// Whether the pointer at `cursor` is on this button.
     fn status_hit(&self, which: Status, cursor: (i32, i32), cx: &App) -> bool {
-        let cursor = if super::host::vertical(cx) { (cursor.1, cursor.0) } else { cursor };
+        let cursor = rf_win::dock::layout::edge_point(cursor.0, cursor.1, super::host::dock_edge(cx));
         let Some((first, step, button, glass)) = self.status_geo(cx) else { return false };
         let Some(i) = self.status_buttons(cx).iter().position(|s| *s == which) else { return false };
         // (a wider battery block moves the buttons after it and is wider itself: `status_widths`)

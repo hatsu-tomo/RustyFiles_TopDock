@@ -103,6 +103,12 @@ pub fn room_above(glass_top: i32, work_top: i32, scale: f32, gap: f32) -> f32 {
     ((glass_top - work_top) as f32 / scale - gap).max(0.0)
 }
 
+/// The room below a top-dock island, logical px: from the panel's gap below the island's glass down to the work area's bottom edge.
+pub fn room_below(glass_bottom: i32, work_bottom: i32, scale: f32, gap: f32) -> f32 {
+    let scale = if scale > 0.0 { scale } else { 1.0 };
+    ((work_bottom - glass_bottom) as f32 / scale - gap).max(0.0)
+}
+
 /// The panel's height for `room` logical px above the island: 720 where there is room, else all the room (never more: a panel that is
 /// taller than the room above the island would cover it, or leave the screen). At least 1.
 pub fn panel_height(room: f32) -> f32 {

@@ -329,10 +329,21 @@ fn show_now(key: String, started: Instant, cx: &mut App) {
     sources.resize(alive.len(), None);
     let unknown = sources.iter().take(cards.len()).filter(|s| s.is_none()).count();
     let probe_took = probe_started.elapsed();
-    // Never taller than the room above the dock: a layout that would not fit has its boxes capped (the rows are not cut off).
-    let layout = preview::layout_in(&sources, work.width() as f32 / scale, if host::vertical(cx) { work.height() as f32 / scale } else { preview::room_above(glass.top, scale, host::size_on(host::active(cx), cx), work) });
+    // Never taller than the room facing the interior of the screen: a layout that would not fit has its boxes capped (the rows are not cut off).
+    let edge = host::dock_edge(cx);
+    let dock_size = host::size_on(host::active(cx), cx);
+    let avail = match edge {
+        rf_win::dock::layout::DockEdge::Bottom => preview::room_above(glass.top, scale, dock_size, work),
+        rf_win::dock::layout::DockEdge::Top => preview::room_below(glass.bottom, scale, dock_size, work),
+        rf_win::dock::layout::DockEdge::Right => work.height() as f32 / scale,
+    };
+    let layout = preview::layout_in(&sources, work.width() as f32 / scale, avail);
     let size = layout.size();
-    let rect = if host::vertical(cx) { preview::beside_icon(info.anchor_x.round() as i32, glass.left, size, scale, host::size_on(host::active(cx), cx), work) } else { preview::above_icon(info.anchor_x.round() as i32, glass.top, size, scale, host::size_on(host::active(cx), cx), work) };
+    let rect = match edge {
+        rf_win::dock::layout::DockEdge::Bottom => preview::above_icon(info.anchor_x.round() as i32, glass.top, size, scale, dock_size, work),
+        rf_win::dock::layout::DockEdge::Top => preview::below_icon(info.anchor_x.round() as i32, glass.bottom, size, scale, dock_size, work),
+        rf_win::dock::layout::DockEdge::Right => preview::beside_icon(info.anchor_x.round() as i32, glass.left, size, scale, dock_size, work),
+    };
     let dark = info.glass.borrow().dark();
     let (count, hidden, anchor) = (cards.len(), grid.hidden, info.anchor_x.round() as i32);
     let _ = handle.update(cx, |v, _, cx| v.set_cards(cards, layout, info.icon.clone(), info.icon_small.clone(), scale, cx));
@@ -340,7 +351,7 @@ fn show_now(key: String, started: Instant, cx: &mut App) {
         let host = host_g(cx);
         host.generation += 1;
         host.shown = true;
-        host.basis = Some((scale, work, glass.top));
+        host.basis = Some((scale, work, if edge == rf_win::dock::layout::DockEdge::Top { glass.bottom } else { glass.top }));
         host.rect = rect;
         host.generation
     };
@@ -405,7 +416,7 @@ fn look_once(generation: u64, cx: &mut App) -> bool {
     let then = h.basis;
     let key = h.machine.shown().cloned();
     let rect = h.rect;
-    let now = popup_win::anchor_basis(cx).map(|(s, w, g)| (s, w, g.top));
+    let now = popup_win::anchor_basis(cx).map(|(s, w, g)| (s, w, if host::dock_edge(cx) == rf_win::dock::layout::DockEdge::Top { g.bottom } else { g.top }));
     // (the setting switched off while it is open: the pointer's events are not followed any more, so it must not stay)
     if host::is_fullscreen(cx) || now != then || !enabled(cx) {
         dismiss(cx);
@@ -416,7 +427,7 @@ fn look_once(generation: u64, cx: &mut App) -> bool {
     // the preview, or from an icon up out of the dock's window, is never reported by the toolkit's hover events. Read it here; the
     // machine ignores a repeat of what it already knows.
     if let (Some(cursor), Some((scale, _, glass))) = (geo::cursor(), popup_win::anchor_basis(cx))
-        && { let edge = host::dock_edge(cx); let axes = |r| rf_win::dock::layout::edge_axes(r, edge); let pointer = if host::vertical(cx) { (cursor.1, cursor.0) } else { cursor }; preview::pointer_away(pointer, axes(rect), axes(glass), scale, host::size_on(host::active(cx), cx)) }
+        && { let edge = host::dock_edge(cx); let axes = |r| rf_win::dock::layout::edge_axes(r, edge); let pointer = rf_win::dock::layout::edge_point(cursor.0, cursor.1, edge); preview::pointer_away(pointer, axes(rect), axes(glass), scale, host::size_on(host::active(cx), cx)) }
     {
         feed(Input::Icon(None), cx);
         feed(Input::Preview(false), cx);

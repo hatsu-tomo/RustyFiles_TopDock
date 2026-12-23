@@ -340,7 +340,11 @@ pub fn insets_on(mon: MonId, kind: Kind, cx: &App) -> Insets {
     };
     let mut insets = Insets::of(&geo, kind);
     if kind != Kind::Middle {
-        insets.margins[if vertical(cx) { 0 } else { 1 }] += drop as f32 / geo.scale;
+        match dock_edge(cx) {
+            DockEdge::Right => insets.margins[0] += drop as f32 / geo.scale,
+            DockEdge::Bottom => insets.margins[1] += drop as f32 / geo.scale,
+            DockEdge::Top => insets.margins[3] += drop as f32 / geo.scale,
+        }
     }
     insets
 }
@@ -582,9 +586,9 @@ pub(crate) fn secondary_dock_monitors(cx: &App) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Start and search stand in the middle with the apps ("Start and search in the middle"): on a bottom dock, apps not on the left.
+/// Start and search stand in the middle with the apps ("Start and search in the middle"): on a horizontal dock, apps not on the left.
 pub fn start_in_middle(cx: &App) -> bool {
-    cx.try_global::<Host>().is_some_and(|h| h.prefs.left_centre.is_some() && !h.prefs.apps_left && h.prefs.position == DockEdge::Bottom)
+    cx.try_global::<Host>().is_some_and(|h| h.prefs.left_centre.is_some() && !h.prefs.apps_left && h.prefs.position != DockEdge::Right)
 }
 
 pub fn vertical(cx: &App) -> bool {
@@ -988,9 +992,17 @@ fn lowered(glass: [f32; 4], drop: i32) -> [f32; 4] {
 }
 
 fn lowered_on_edge(glass: [f32; 4], drop: i32, edge: DockEdge) -> [f32; 4] {
-    if edge == DockEdge::Bottom { return lowered(glass, drop); }
-    let b = lowered([glass[1], glass[0], glass[3], glass[2]], drop);
-    [b[1], b[0], b[3], b[2]]
+    match edge {
+        DockEdge::Bottom => lowered(glass, drop),
+        DockEdge::Top => {
+            let d = (drop as f32).clamp(0.0, glass[3].max(0.0));
+            [glass[0], glass[1], glass[2], glass[3] - d]
+        }
+        DockEdge::Right => {
+            let b = lowered([glass[1], glass[0], glass[3], glass[2]], drop);
+            [b[1], b[0], b[3], b[2]]
+        }
+    }
 }
 
 fn lowered_rect(glass: Rect, drop: i32) -> Rect {
@@ -2055,17 +2067,25 @@ fn island_windows(dock: &Dock) -> Vec<(isize, Rect)> {
 }
 
 /// How far a slide has moved the islands at `p` (0 up, 1 away), device px: at 1 all of them are past the screen's edge. Along y for
-/// a dock at the bottom, along x for one at the right. A `p` a little below 0 puts them a little above their places (the rise before
-/// going, the spring's swing past its place coming up).
+/// a horizontal dock (down for bottom, up for top), along x for one at the right. A `p` a little below 0 puts them a little past their
+/// places toward the interior (the lift before going, the spring's swing past its place coming up).
 fn slide_offset(edge: DockEdge, screen: Rect, wins: &[(isize, Rect)], p: f32) -> (i32, i32) {
     let far = wins
         .iter()
-        .map(|(_, r)| if edge == DockEdge::Right { screen.right - r.left } else { screen.bottom - r.top })
+        .map(|(_, r)| match edge {
+            DockEdge::Bottom => screen.bottom - r.top,
+            DockEdge::Top => r.bottom - screen.top,
+            DockEdge::Right => screen.right - r.left,
+        })
         .max()
         .unwrap_or(0)
         .max(0);
     let d = (far as f32 * p.clamp(-0.2, 1.0)).round() as i32;
-    if edge == DockEdge::Right { (d, 0) } else { (0, d) }
+    match edge {
+        DockEdge::Bottom => (0, d),
+        DockEdge::Top => (0, -d),
+        DockEdge::Right => (d, 0),
+    }
 }
 
 /// Whether sliding all the way would put an island on another monitor (`others`): past this dock's edge there is no void to
@@ -2307,7 +2327,7 @@ fn autohide_step(cx: &mut App) -> bool {
         let Some(d) = h.docks.iter_mut().find(|d| d.id == id) else { continue };
         let edge = h.prefs.position;
         let r = layout::edge_axes(r, edge);
-        let (x, y) = if edge == DockEdge::Right { (y, x) } else { (x, y) };
+        let (x, y) = layout::edge_point(x, y, edge);
         let in_x = x >= r.left && x < r.right;
         // (the inward coordinate must still be inside this monitor: on stacked monitors a bare
         // `y >= bottom - band` also matches every point of the next monitor below, so the upper
@@ -3406,6 +3426,17 @@ mod tests {
         // the dock at the right edge: the band is put back on that axis
         let right = monitor(Rect::new(1920, 0, 3840, 1080), Rect::new(1920, 0, 3792, 1080));
         assert_eq!(super::secondary_area(right, DockEdge::Right, &[48]).1, right.rect);
+        // the dock at the top edge: the band is put back on the top edge
+        let top = monitor(Rect::new(1920, 0, 3840, 1080), Rect::new(1920, 80, 3840, 1080));
+        assert_eq!(super::secondary_area(top, DockEdge::Top, &[80]).1, top.rect);
+    }
+
+    #[test]
+    fn top_edge_slide_moves_upward() {
+        let screen = Rect::new(0, 0, 1920, 1080);
+        let wins = vec![(1, Rect::new(660, 4, 1260, 110))];
+        assert_eq!(slide_offset(DockEdge::Top, screen, &wins, 0.0), (0, 0));
+        assert_eq!(slide_offset(DockEdge::Top, screen, &wins, 1.0), (0, -110));
     }
 
     #[test]

@@ -261,6 +261,18 @@ pub fn above_icon(icon_center: i32, glass_top: i32, size: (f32, f32), scale: f32
     Rect::from_xywh(left, top, w, h)
 }
 
+/// The rectangle (device px, screen coordinates) of a pop-up of `size` logical px that sits below a top dock's glass
+/// (`glass_bottom`, its bottom edge) and is centred on an icon (`icon_center`, device px), kept inside the monitor's `work` area.
+pub fn below_icon(icon_center: i32, glass_bottom: i32, size: (f32, f32), scale: f32, dock: f32, work: Rect) -> Rect {
+    let w = px(size.0, scale).clamp(1, work.width().max(1));
+    let gap = px(icon_gap(dock), scale);
+    let top = (glass_bottom + gap).max(work.top).min(work.bottom.saturating_sub(1));
+    let room = (work.bottom - top).max(1);
+    let h = px(size.1, scale).clamp(1, room);
+    let left = (icon_center - w / 2).clamp(work.left, (work.right - w).max(work.left));
+    Rect::from_xywh(left, top, w, h)
+}
+
 /// Place an upright pop-up inward from a vertical dock, centred on its icon.
 pub fn beside_icon(icon_center: i32, glass_left: i32, size: (f32, f32), scale: f32, dock: f32, work: Rect) -> Rect {
     let right = (glass_left - px(icon_gap(dock), scale)).min(work.right).max(work.left + 1);
@@ -285,9 +297,25 @@ pub fn at_pointer(cursor: (i32, i32), size: (f32, f32), scale: f32, work: Rect) 
     Rect::from_xywh(left, bottom - h, w, h)
 }
 
+/// [`at_pointer`] for a top dock's empty glass: opens downward from `cursor` and stays inside `work` below it.
+pub fn at_pointer_below(cursor: (i32, i32), size: (f32, f32), scale: f32, work: Rect) -> Rect {
+    let w = px(size.0, scale).clamp(1, work.width().max(1));
+    let top = cursor.1.min(work.bottom.saturating_sub(1));
+    let h = px(size.1, scale).clamp(1, (work.bottom - top).max(1));
+    let left = if cursor.0 + w <= work.right { cursor.0 } else { cursor.0 - w };
+    let left = left.clamp(work.left, (work.right - w).max(work.left));
+    Rect::from_xywh(left, top, w, h)
+}
+
 /// The room above the dock's glass for a pop-up, logical px (what [`above_icon`] shortens a tall pop-up to).
 pub fn room_above(glass_top: i32, scale: f32, dock: f32, work: Rect) -> f32 {
     let room = (glass_top - px(icon_gap(dock), scale) - work.top).max(1);
+    room as f32 / scale.max(0.01)
+}
+
+/// The room below a top dock's glass for a pop-up, logical px (what [`below_icon`] shortens a tall pop-up to).
+pub fn room_below(glass_bottom: i32, scale: f32, dock: f32, work: Rect) -> f32 {
+    let room = (work.bottom - (glass_bottom + px(icon_gap(dock), scale))).max(1);
     room as f32 / scale.max(0.01)
 }
 
@@ -1179,5 +1207,21 @@ mod tests {
         assert_eq!(l.card_at((a[0] + a[2] + CARD_GAP / 2.0, a[1] + 5.0)), None, "between two cards");
         assert_eq!(l.card_at((1.0, 1.0)), None, "the window's own padding");
         assert_eq!(l.card_at((-5.0, 10.0)), None);
+    }
+
+    #[test]
+    fn top_dock_popups_open_below_glass_and_pointer() {
+        let work = Rect::new(-1920, 0, 0, 1080);
+        let below = below_icon(-960, 76, (240.0, 140.0), 1.0, 1.0, work);
+        assert_eq!(below.top, 76 + px(icon_gap(1.0), 1.0));
+        assert_eq!(below.left, -960 - 120);
+        assert_eq!(below.height(), 140);
+        assert!(work.covers(&below));
+        let capped = below_icon(-960, 76, (240.0, 2000.0), 1.0, 1.0, work);
+        assert_eq!(capped.bottom, work.bottom);
+        let at = at_pointer_below((-100, 40), (200.0, 120.0), 1.0, work);
+        assert_eq!(at.top, 40);
+        assert_eq!(at.right, -100, "flips left when it does not fit right of the pointer");
+        assert!(room_below(76, 1.0, 1.0, work) > 900.0);
     }
 }
