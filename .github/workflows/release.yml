@@ -183,19 +183,32 @@ jobs:
       - name: Pack (ARM64)
         run: vpk pack -u rustyfiles-topdock -v ${{ steps.v.outputs.version }} -r win-arm64 -c win-arm64 -o Releases-arm64 -p publish-arm64 -e rustyfiles.exe --packTitle "rustyfiles TopDock" --packAuthors "Özer Güzel" -i crates/rf-app/assets/rustyfiles.ico -s crates/rf-app/assets/splash.gif --splashProgressColor "#ff6a1a" --signParallel 1 --signTemplate "powershell -NoProfile -ExecutionPolicy Bypass -File ${{ github.workspace }}/scripts/vpk-sign.ps1 ${{ github.workspace }}/launcher/arm64/rustyfiles-launcher.exe {{file}}"
       - name: Check that our launcher was packed
-        # nothing goes out with Velopack's stub by mistake: the portable zips' root rustyfiles.exe must be our launcher
+        # nothing goes out with Velopack's stub by mistake: the portable zips' root launcher exe must be our launcher
         shell: pwsh
         run: |
           Add-Type -AssemblyName System.IO.Compression.FileSystem
-          foreach ($pair in @(@('Releases/rustyfiles-topdock-win-Portable.zip', 'launcher/x64/rustyfiles-launcher.exe'), @('Releases-arm64/rustyfiles-topdock-win-arm64-Portable.zip', 'launcher/arm64/rustyfiles-launcher.exe'))) {
-            $z = [IO.Compression.ZipFile]::OpenRead((Resolve-Path $pair[0]))
-            $e = $z.Entries | Where-Object FullName -eq 'rustyfiles.exe'
+          foreach ($pair in @(@('Releases', 'launcher/x64/rustyfiles-launcher.exe'), @('Releases-arm64', 'launcher/arm64/rustyfiles-launcher.exe'))) {
+            $zip = Get-ChildItem -Path $pair[0] -Filter '*-Portable.zip' -ErrorAction Stop | Select-Object -First 1
+            if (-not $zip) {
+              Write-Host "Files in $($pair[0]):"
+              Get-ChildItem -Path $pair[0] | Select-Object -ExpandProperty Name
+              throw "no *-Portable.zip found in $($pair[0])"
+            }
+            $z = [IO.Compression.ZipFile]::OpenRead($zip.FullName)
+            $e = $z.Entries | Where-Object { $_.FullName -in @('rustyfiles.exe', 'rustyfiles-topdock.exe') } | Select-Object -First 1
+            if (-not $e) {
+              Write-Host "Root entries in $($zip.Name):"
+              $z.Entries | Where-Object { $_.FullName -notmatch '[/\\]' } | Select-Object -ExpandProperty FullName
+              $z.Dispose()
+              throw "$($zip.Name): root launcher exe not found"
+            }
             $tmp = New-TemporaryFile
             [IO.Compression.ZipFileExtensions]::ExtractToFile($e, $tmp.FullName, $true)
             $z.Dispose()
             $a = (Get-FileHash $tmp.FullName).Hash; $b = (Get-FileHash $pair[1]).Hash
-            if ($a -ne $b) { throw "$($pair[0]): the root rustyfiles.exe is not our launcher" }
-            Write-Host "$($pair[0]): root rustyfiles.exe is our launcher"
+            Remove-Item $tmp.FullName -Force -ErrorAction SilentlyContinue
+            if ($a -ne $b) { throw "$($zip.Name): root $($e.FullName) is not our launcher (zip=$a, launcher=$b)" }
+            Write-Host "$($zip.Name): root $($e.FullName) is our launcher"
           }
       # The installers are signed after packing (.signpath/installers.xml), as Velopack's own signing does it.
       - name: Stage installers for signing
