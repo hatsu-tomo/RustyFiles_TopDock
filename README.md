@@ -24,8 +24,10 @@
 </p>
 
 > [!NOTE]
-> **RustyFiles TopDock** — Fork mantido e desenvolvido por **Hatsu** ([`hatsu-tomo/RustyFiles_TopDock`](https://github.com/hatsu-tomo/RustyFiles_TopDock)), baseado no projeto original [`gelenmedya/rustyfiles`](https://github.com/gelenmedya/rustyfiles).
-> Adiciona suporte completo ao **dock no topo da tela** (`Top edge`), incluindo espelhamento geométrico, previews/menus abaixo da barra, isolamento de updater/Velopack para o fork e build portátil x64 via GitHub Actions.
+> **RustyFiles TopDock** — Fork mantido por **Hatsu** ([`hatsu-tomo/RustyFiles_TopDock`](https://github.com/hatsu-tomo/RustyFiles_TopDock)), baseado no projeto original [`gelenmedya/rustyfiles`](https://github.com/gelenmedya/rustyfiles).
+>
+> - **PT-BR:** Este fork adiciona o suporte ao **dock no topo da tela** (`Top edge`) e é uma versão temporária, mantida apenas até o projeto original lançar oficialmente essa função.
+> - **EN:** This fork adds **top-edge dock** support (`Top edge`) and is a temporary version, maintained only until the original project officially ships this feature.
 
 <table align="center">
   <tr>
