@@ -23,6 +23,10 @@
   Written from scratch in Rust, for Windows and now macOS.
 </p>
 
+> [!NOTE]
+> **RustyFiles TopDock** — Fork mantido e desenvolvido por **Hatsu** ([`hatsu-tomo/RustyFiles_TopDock`](https://github.com/hatsu-tomo/RustyFiles_TopDock)), baseado no projeto original [`gelenmedya/rustyfiles`](https://github.com/gelenmedya/rustyfiles).
+> Adiciona suporte completo ao **dock no topo da tela** (`Top edge`), incluindo espelhamento geométrico, previews/menus abaixo da barra, isolamento de updater/Velopack para o fork e build portátil x64 via GitHub Actions.
+
 <table align="center">
   <tr>
     <td align="center" width="25%"><h3>0.1 s</h3>to open a folder of 100,000 files<br><sub>File Explorer: 1.15 s</sub></td>
